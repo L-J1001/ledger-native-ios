@@ -40,7 +40,7 @@ struct RecordEditorView: View {
         _date = State(initialValue: record?.dateValue ?? Date())
         _category = State(initialValue: record?.category ?? "餐饮")
         _note = State(initialValue: record?.note ?? "")
-        _member = State(initialValue: (record?.member == "我" ? "" : record?.member) ?? "")
+        _member = State(initialValue: record?.member ?? "")
         _account = State(initialValue: record?.account ?? "")
         _splitEnabled = State(initialValue: record?.splitGroup != nil)
         _splitLines = State(initialValue: [])
@@ -152,7 +152,7 @@ struct RecordEditorView: View {
             }
             focusedField = .amount
         }
-        if member.isEmpty || member == "我",
+        if member.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            let first = store.memberOptions.first {
             member = first
         }
@@ -518,7 +518,7 @@ struct RecordEditorView: View {
 
     private var memberChoices: [String] {
         var base = store.memberOptions
-        if !member.isEmpty, member != "我", !base.contains(member) { base.insert(member, at: 0) }
+        if !member.isEmpty, !base.contains(member) { base.insert(member, at: 0) }
         return base
     }
 
@@ -558,7 +558,7 @@ struct RecordEditorView: View {
             return
         }
         let who = member.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !who.isEmpty, who != "我" else {
+        guard !who.isEmpty else {
             errorMessage = "请先选择成员；如果列表为空，请到设置 → 成员管理里添加或同步成员"
             showError = true
             return
@@ -611,7 +611,7 @@ struct RecordEditorView: View {
             }
         }
         let who = member.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !who.isEmpty, who != "我" else {
+        guard !who.isEmpty else {
             errorMessage = "请先选择成员；整笔拆分共用这一个成员"
             showError = true
             return

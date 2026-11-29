@@ -299,8 +299,7 @@ struct SettingsView: View {
     private var appVersionText: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? "—"
-        let build = info?["CFBundleVersion"] as? String ?? ""
-        return build.isEmpty ? "\(short) · 原生 SwiftUI" : "\(short) (\(build)) · 原生 SwiftUI"
+        return short
     }
 
     private var signatureExpired: Bool { SignatureInfo.isExpired }

@@ -5,7 +5,7 @@ import Charts
 /// · 按天：所选那一天 → 汇总只算这一天；趋势图＝含所选日在内最近 7 天
 /// · 按月：所选那个月 → 汇总只算这个月；趋势图＝含所选月在内最近 6 个月
 /// · 按年：所选那一年 → 汇总只算这一年；趋势图＝含所选年在内最近 5 年
-/// · 全部：当前账本全部记录 → 累计收入/支出/净额与当前结余，不画趋势
+/// · 全部：当前账本全部记录 → 累计收入/支出/净额与含预记结余，不画趋势
 /// 趋势图固定展示、不跟手滑动；翻页只用左右箭头，按天一次走一天。不在本期时双击日期即可回到今天。
 struct StatsView: View {
     @EnvironmentObject private var store: LedgerStore
@@ -197,7 +197,7 @@ struct StatsView: View {
         .cardStyle(padding: 18)
     }
 
-    /// 全部档：四项 2×2，避免「累计净额」和「当前结余」被挤成一行看不清。
+    /// 全部档：四项 2×2，避免「累计净额」和「含预记结余」被挤成一行看不清。
     private var allSummaryCard: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
@@ -209,7 +209,7 @@ struct StatsView: View {
             HStack(spacing: 0) {
                 summaryMetric(title: "累计净额", cents: incomeCents - expenseCents, color: AppTheme.accent)
                 Divider().frame(height: 42)
-                summaryMetric(title: "当前结余", cents: currentBalanceCents, color: AppTheme.accent)
+                summaryMetric(title: "含预记结余", cents: currentBalanceCents, color: AppTheme.accent)
             }
         }
         .cardStyle(padding: 18)
@@ -408,8 +408,9 @@ struct StatsView: View {
                         HStack(spacing: 10) {
                             Text(point.name)
                                 .font(.system(size: 13, weight: .medium))
-                                .frame(width: 58, alignment: .leading)
+                                .frame(width: 64, alignment: .leading)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.78)
                             GeometryReader { proxy in
                                 ZStack(alignment: .leading) {
                                     Capsule().fill(AppTheme.hairline)
@@ -454,8 +455,9 @@ struct StatsView: View {
                         HStack(spacing: 10) {
                             Text(point.name)
                                 .font(.system(size: 13, weight: .medium))
-                                .frame(width: 58, alignment: .leading)
+                                .frame(width: 64, alignment: .leading)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.78)
                             GeometryReader { proxy in
                                 ZStack(alignment: .leading) {
                                     Capsule().fill(AppTheme.hairline)
@@ -801,16 +803,13 @@ struct StatsView: View {
         return f.string(from: date)
     }
 
-    /// 支出分类：只算本期支出，按金额排序，最多 8 类。
+    /// 支出分类：只算本期支出，按金额排序，最多 8 类；超出部分合并为「其他 N 类」。
     private var categoryPoints: [CategoryPoint] {
         let expenses = periodRecords.filter { $0.direction == .expense }
         let grouped = Dictionary(grouping: expenses, by: { $0.category.isEmpty ? "未分类" : $0.category })
             .mapValues { $0.reduce(0) { $0 + $1.amountCents } }
         let total = max(1, grouped.values.reduce(0, +))
-        return grouped
-            .sorted { $0.value > $1.value }
-            .prefix(8)
-            .map { CategoryPoint(name: $0.key, cents: $0.value, ratio: Double($0.value) / Double(total)) }
+        return aggregatePoints(grouped, total: total, unit: "类")
     }
 
     private var memberPoints: [CategoryPoint] {
@@ -818,9 +817,23 @@ struct StatsView: View {
         let grouped = Dictionary(grouping: expenses, by: { $0.member.isEmpty ? "未指定成员" : $0.member })
             .mapValues { $0.reduce(0) { $0 + $1.amountCents } }
         let total = max(1, grouped.values.reduce(0, +))
-        return grouped
-            .sorted { $0.value > $1.value }
-            .prefix(8)
-            .map { CategoryPoint(name: $0.key, cents: $0.value, ratio: Double($0.value) / Double(total)) }
+        return aggregatePoints(grouped, total: total, unit: "人")
+    }
+
+    /// 前 8 项单独展示，剩余项合并；百分比分母始终是全部支出，
+    /// 这样条形与百分比加起来才是 100%，不会因为截断而失真。
+    private func aggregatePoints(_ grouped: [String: Int], total: Int, unit: String) -> [CategoryPoint] {
+        let sorted = grouped.sorted { $0.value > $1.value }
+        var points = Array(sorted.prefix(8)).map {
+            CategoryPoint(name: $0.key, cents: $0.value, ratio: Double($0.value) / Double(total))
+        }
+        if sorted.count > 8 {
+            let rest = sorted.dropFirst(8).reduce(0) { $0 + $1.value }
+            points.append(CategoryPoint(
+                name: "其他\(sorted.count - 8)\(unit)",
+                cents: rest,
+                ratio: Double(rest) / Double(total)))
+        }
+        return points
     }
 }

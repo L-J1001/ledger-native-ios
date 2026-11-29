@@ -22,6 +22,9 @@ final class LedgerStore: ObservableObject {
     @Published private var selectedBookID: String?
     private var deviceID: String = ""
     private var token: String?
+    /// 单独持久化上次登录的 owner。退出登录后 auth 会被清空，
+    /// 只靠 auth?.ownerId 无法在“先退出再登录另一个账号”时识别换号。
+    private var knownOwnerID: String = ""
 
     init() {
         var savedToken: String?
@@ -47,6 +50,7 @@ final class LedgerStore: ObservableObject {
         if deviceID.isEmpty {
             deviceID = "ios-" + String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(16))
         }
+        knownOwnerID = UserDefaults.standard.string(forKey: "ledger.known_owner") ?? auth?.ownerId ?? ""
         let keychainToken = Keychain.readToken()
         token = keychainToken ?? savedToken
         if keychainToken == nil, let token {
@@ -165,7 +169,7 @@ final class LedgerStore: ObservableObject {
         let custom = taxonomy(for: bookID).members
         var seen = Set<String>()
         return custom
-            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0 != "我" }
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             .filter { seen.insert($0).inserted }
     }
 
@@ -385,6 +389,8 @@ final class LedgerStore: ObservableObject {
 
     private func removeLocalBook(_ id: String) {
         records.removeAll { $0.bookUid == id }
+        outbox.removeAll { $0.bookUid == id }
+        trash.removeAll { $0.bookUid == id }
         taxonomies.removeValue(forKey: id)
         books.removeAll { $0.id == id }
         if selectedBookID == id { selectedBookID = books.first?.id }
@@ -519,14 +525,16 @@ final class LedgerStore: ObservableObject {
                 pairCode: response.pairCode,
                 endpoint: response.endpoint
             )
-            let oldOwner = auth?.ownerId
+            let oldOwner = auth?.ownerId ?? knownOwnerID
             auth = newAuth
             Keychain.saveToken(response.token)
             token = response.token
 
-            // 换账号必须从 cursor=0 重新拉，否则会沿用上一个账号的游标，
-            // 云端已有的账本/明细全部被跳过，看起来就像“账本对不上”。
-            if let oldOwner, oldOwner != response.owner {
+            // 换账号必须清空上一账号的全部本地数据并从 cursor=0 重新拉，
+            // 否则会沿用旧账号的游标和待同步队列，甚至把旧 outbox 推到新账号。
+            // 退出登录后再登录另一账号时 auth 已为 nil，所以用单独持久化的
+            // knownOwnerID 兜底，不能只看 auth?.ownerId。
+            if !oldOwner.isEmpty, !response.owner.isEmpty, oldOwner != response.owner {
                 records = []
                 outbox = []
                 books = []
@@ -534,6 +542,10 @@ final class LedgerStore: ObservableObject {
                 trash = []
                 cursor = 0
                 selectedBookID = nil
+            }
+            if !response.owner.isEmpty {
+                knownOwnerID = response.owner
+                UserDefaults.standard.set(response.owner, forKey: "ledger.known_owner")
             }
 
             if let existing = books.first(where: { $0.id == response.bookUid }) {

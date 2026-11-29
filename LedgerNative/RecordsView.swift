@@ -97,6 +97,9 @@ struct RecordsView: View {
     @State private var showFilterSheet = false
     @State private var showEditor = false
     @State private var editingRecord: LedgerRecord?
+    @State private var pendingDeleteRecord: LedgerRecord?
+    @State private var pendingDeleteGroup: RecordGroup?
+    @State private var showDeleteConfirm = false
 
     @Environment(\.horizontalSizeClass) private var horizontalSize
 
@@ -123,6 +126,24 @@ struct RecordsView: View {
                             .environmentObject(store)
                     }
             }
+        }
+        .confirmationDialog("删除账目？", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+            Button("删除", role: .destructive) {
+                if let group = pendingDeleteGroup {
+                    store.deleteGroup(group)
+                } else if let record = pendingDeleteRecord {
+                    store.delete(record)
+                }
+                pendingDeleteRecord = nil
+                pendingDeleteGroup = nil
+            }
+            Button("取消", role: .cancel) {
+                pendingDeleteRecord = nil
+                pendingDeleteGroup = nil
+            }
+        } message: {
+            Text(pendingDeleteGroup == nil ? "删除后会进入回收站，可随时还原。"
+                 : "这笔拆分会整组进入回收站，可随时还原。")
         }
     }
 
@@ -151,9 +172,11 @@ struct RecordsView: View {
                                         }
                                         .buttonStyle(.plain)
                                         .listRowBackground(AppTheme.card)
-                                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                             Button(role: .destructive) {
-                                                store.delete(hit.record)
+                                                pendingDeleteRecord = hit.record
+                                                pendingDeleteGroup = nil
+                                                showDeleteConfirm = true
                                             } label: {
                                                 Label("删除", systemImage: "trash")
                                             }
@@ -187,9 +210,11 @@ struct RecordsView: View {
                                         }
                                         .buttonStyle(.plain)
                                         .listRowBackground(AppTheme.card)
-                                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                             Button(role: .destructive) {
-                                                store.deleteGroup(entry)
+                                                pendingDeleteGroup = entry
+                                                pendingDeleteRecord = nil
+                                                showDeleteConfirm = true
                                             } label: {
                                                 Label("删除", systemImage: "trash")
                                             }
